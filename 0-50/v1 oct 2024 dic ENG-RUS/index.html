@@ -22,13 +22,15 @@
         </div>
         <div class="footPage">
             <span id="scoreDisplay">0/1</span>
-            <div class="version">ver 1 oct 2025</div>
+            <div class="version">ver 4 nov 2026</div>
         </div>
     </div>
     <script src="dictionary.js"></script>
     <script>
         let currentWordNumber = 1;
         let correctAnswers = 0;
+        let isAdvancing = false;
+        let isFinished = false;
         const totalWords = wordCount;
         
         function updateScore() {
@@ -37,6 +39,7 @@
         
         function displayCurrentWord() {
             const wordObj = dictionary[currentWordNumber];
+            isAdvancing = false;
             document.getElementById('wordImage').src = wordObj.image;
             document.getElementById('wordImage').alt = wordObj.english;
             document.getElementById('russianInput').value = '';
@@ -53,6 +56,8 @@
         }
         
         function checkTranslation() {
+            if (isAdvancing || isFinished) return;
+
             const wordObj = dictionary[currentWordNumber];
             const userInput = document.getElementById('russianInput').value.trim();
             const correctTranslation = wordObj.russian;
@@ -61,10 +66,14 @@
             
             if (userInput === correctTranslation) {
                 correctAnswers++;
+                isAdvancing = true;
                 resultDiv.textContent = '✅ Correct! Well done!';
                 resultDiv.style.color = '#28a745';
-                document.getElementById('nextBtn').style.display = 'inline-block';
+                document.getElementById('nextBtn').style.display = 'none';
                 updateScore();
+                setTimeout(() => {
+                    if (nextWord()) playPronunciation();
+                }, 1000);
             } else {
                 resultDiv.textContent = `❌ Incorrect. The correct answer is: ${correctTranslation} (${englishWord})`;
                 resultDiv.style.color = '#dc3545';
@@ -73,13 +82,22 @@
         }
         
         function nextWord() {
-            currentWordNumber = currentWordNumber < totalWords ? currentWordNumber + 1 : 1;
-            if (currentWordNumber === 1) {
-                // Reset score when starting over
-                correctAnswers = 0;
-                updateScore();
+            if (currentWordNumber === totalWords) {
+                isFinished = true;
+                const percentage = Math.round((correctAnswers / totalWords) * 100);
+                const finalScore = `${correctAnswers}/${totalWords} (${percentage}%)`;
+                document.getElementById('scoreDisplay').textContent = finalScore;
+                const resultDiv = document.getElementById('result');
+                resultDiv.textContent = `🎉 Finished! Final score: ${finalScore}`;
+                resultDiv.style.color = '#007bff';
+                document.getElementById('nextBtn').style.display = 'none';
+                document.getElementById('russianInput').disabled = true;
+                return false;
             }
+
+            currentWordNumber++;
             displayCurrentWord();
+            return true;
         }
         
         // Initialize first word on page load
