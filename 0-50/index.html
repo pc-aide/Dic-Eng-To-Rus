@@ -31,6 +31,7 @@
         let correctAnswers = 0;
         let isAdvancing = false;
         let isFinished = false;
+        let firstWordAudioStarted = false;
         const totalWords = wordCount;
         
         function updateScore() {
@@ -50,9 +51,25 @@
         function playPronunciation() {
             const wordObj = dictionary[currentWordNumber];
             const audio = new Audio(wordObj.mp3);
-            audio.play().catch(error => {
+            audio.play().then(() => {
+                if (currentWordNumber === 1) {
+                    firstWordAudioStarted = true;
+                    removeFirstWordAudioFallback();
+                }
+            }).catch(error => {
                 console.log('Error playing audio:', error);
             });
+        }
+
+        function removeFirstWordAudioFallback() {
+            document.removeEventListener('pointerdown', playFirstWordAudioAfterInteraction);
+            document.removeEventListener('keydown', playFirstWordAudioAfterInteraction);
+        }
+
+        function playFirstWordAudioAfterInteraction(event) {
+            if (event.target.closest && event.target.closest('#playAudio')) return;
+            removeFirstWordAudioFallback();
+            if (!firstWordAudioStarted) playPronunciation();
         }
         
         function checkTranslation() {
@@ -104,6 +121,9 @@
         window.onload = function() {
             displayCurrentWord();
             updateScore();
+            document.addEventListener('pointerdown', playFirstWordAudioAfterInteraction);
+            document.addEventListener('keydown', playFirstWordAudioAfterInteraction);
+            playPronunciation();
             
             // Add Enter key listener to input field
             document.getElementById('russianInput').addEventListener('keypress', function(event) {
