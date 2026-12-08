@@ -11,10 +11,10 @@
         <h1>Translation Practice ENG - RUS</h1>
         <div class="exercise">
             <p>Translate this image to Russian:</p>
-            <img id="wordImage" src="" alt="Word to translate">
-            <div class="audio-controls">
-                <button id="playAudio" onclick="playPronunciation()">🔊 Play</button>
-            </div>
+            <button type="button" class="image-audio" onclick="playPronunciation()" aria-label="Play pronunciation">
+                <img id="wordImage" src="" alt="Word to translate">
+                <span class="image-audio-hint">Click here to play the sound</span>
+            </button>
             <input type="text" id="russianInput" placeholder="Type Russian cyrillic...">
             <button onclick="checkTranslation()">Submit</button>
             <div id="result"></div>
@@ -31,7 +31,6 @@
         let correctAnswers = 0;
         let isAdvancing = false;
         let isFinished = false;
-        let firstWordAudioStarted = false;
         const totalWords = wordCount;
         
         function updateScore() {
@@ -51,25 +50,9 @@
         function playPronunciation() {
             const wordObj = dictionary[currentWordNumber];
             const audio = new Audio(wordObj.mp3);
-            audio.play().then(() => {
-                if (currentWordNumber === 1) {
-                    firstWordAudioStarted = true;
-                    removeFirstWordAudioFallback();
-                }
-            }).catch(error => {
+            audio.play().catch(error => {
                 console.log('Error playing audio:', error);
             });
-        }
-
-        function removeFirstWordAudioFallback() {
-            document.removeEventListener('pointerdown', playFirstWordAudioAfterInteraction);
-            document.removeEventListener('keydown', playFirstWordAudioAfterInteraction);
-        }
-
-        function playFirstWordAudioAfterInteraction(event) {
-            if (event.target.closest && event.target.closest('#playAudio')) return;
-            removeFirstWordAudioFallback();
-            if (!firstWordAudioStarted) playPronunciation();
         }
         
         function checkTranslation() {
@@ -121,8 +104,6 @@
         window.onload = function() {
             displayCurrentWord();
             updateScore();
-            document.addEventListener('pointerdown', playFirstWordAudioAfterInteraction);
-            document.addEventListener('keydown', playFirstWordAudioAfterInteraction);
             playPronunciation();
             
             // Add Enter key listener to input field

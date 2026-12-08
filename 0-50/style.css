@@ -22,23 +22,49 @@ h1 {
     color: #666;
     margin-bottom: 10px;
 }
+.image-audio {
+    position: relative;
+    display: inline-block;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    background: none;
+    line-height: 0;
+}
+.image-audio:hover,
+.image-audio:focus-visible {
+    background: none;
+}
+.image-audio:focus-visible {
+    outline: 3px solid #0078d7;
+    outline-offset: 3px;
+}
 #wordImage {
+    display: block;
     max-width: 300px;
     max-height: 200px;
     border-radius: 8px;
     margin: 20px 0;
     box-shadow: 0 2px 8px rgba(0,0,0,0.1);
 }
-.audio-controls {
-    margin: 10px 0;
-}
-#playAudio {
-    background: #28a745;
+.image-audio-hint {
+    position: absolute;
+    inset: 20px 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 12px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
     font-size: 1em;
-    padding: 8px 16px;
+    line-height: normal;
+    opacity: 0;
+    transition: opacity 0.2s ease;
 }
-#playAudio:hover {
-    background: #1e7e34;
+.image-audio:hover .image-audio-hint,
+.image-audio:focus-visible .image-audio-hint {
+    opacity: 1;
 }
 input[type="text"] {
     width: 70%;

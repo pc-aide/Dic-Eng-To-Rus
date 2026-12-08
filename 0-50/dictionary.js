@@ -41,6 +41,24 @@ const dictionary = {
         russian: "женщина",
         image: "woman.png",
         mp3: "woman.mp3"
+    },
+    8: {
+        english: "boy",
+        russian: "мальчик",
+        image: "boy.png",
+        mp3: "boy.mp3"
+    },
+    9: {
+        english: "girl",
+        russian: "девочка",
+        image: "girl.png",
+        mp3: "girl.mp3"
+    },
+    10: {
+        english: "friend",
+        russian: "друг",
+        image: "friend.png",
+        mp3: "friend.mp3"
     }
 };
 
