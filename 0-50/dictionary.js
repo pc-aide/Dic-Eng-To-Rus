@@ -59,6 +59,36 @@ const dictionary = {
         russian: "друг",
         image: "friend.png",
         mp3: "friend.mp3"
+    },
+    11: {
+        english: "name",
+        russian: "имя",
+        image: "name.png",
+        mp3: "name.mp3"
+    },
+    12: {
+        english: "surname",
+        russian: "фамилия",
+        image: "surname.png",
+        mp3: "surname.mp3"
+    },
+    13: {
+        english: "age",
+        russian: "возраст",
+        image: "age.png",
+        mp3: "age.mp3"
+    },
+    14: {
+        english: "person",
+        russian: "человек",
+        image: "person.png",
+        mp3: "person.mp3"
+    },
+    15: {
+        english: "baby",
+        russian: "младенец",
+        image: "baby.png",
+        mp3: "baby.mp3"
     }
 };
 

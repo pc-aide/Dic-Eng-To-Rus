@@ -13,7 +13,7 @@
             <p>Translate this image to Russian:</p>
             <button type="button" class="image-audio" onclick="playPronunciation()" aria-label="Play pronunciation">
                 <img id="wordImage" src="" alt="Word to translate">
-                <span class="image-audio-hint">Click here to play the sound</span>
+                <span class="image-audio-hint" id="imageAudioHint"></span>
             </button>
             <input type="text" id="russianInput" placeholder="Type Russian cyrillic...">
             <button onclick="checkTranslation()">Submit</button>
@@ -25,10 +25,12 @@
             <div class="version">ver 4 nov 2026</div>
         </div>
     </div>
-    <script src="dictionary.js"></script>
+    <script src="dictionary.js?v=15"></script>
     <script>
         let currentWordNumber = 1;
         let correctAnswers = 0;
+        let errorCount = 0;
+        let currentWordHadError = false;
         let isAdvancing = false;
         let isFinished = false;
         const totalWords = wordCount;
@@ -40,11 +42,29 @@
         function displayCurrentWord() {
             const wordObj = dictionary[currentWordNumber];
             isAdvancing = false;
-            document.getElementById('wordImage').src = wordObj.image;
-            document.getElementById('wordImage').alt = wordObj.english;
+            currentWordHadError = false;
+            const wordImage = document.getElementById('wordImage');
+            wordImage.style.visibility = 'hidden';
+            wordImage.onload = () => {
+                wordImage.style.visibility = 'visible';
+            };
+            wordImage.onerror = () => {
+                wordImage.style.visibility = 'visible';
+                console.error('Error loading image:', wordObj.image);
+            };
+            wordImage.src = wordObj.image;
+            wordImage.alt = wordObj.english;
+            document.getElementById('imageAudioHint').textContent = `Click here to listen: ${wordObj.english}`;
             document.getElementById('russianInput').value = '';
             document.getElementById('result').textContent = '';
             document.getElementById('nextBtn').style.display = 'none';
+        }
+
+        function preloadWordImages() {
+            Object.values(dictionary).forEach(wordObj => {
+                const image = new Image();
+                image.src = wordObj.image;
+            });
         }
         
         function playPronunciation() {
@@ -65,9 +85,12 @@
             const resultDiv = document.getElementById('result');
             
             if (userInput === correctTranslation) {
-                correctAnswers++;
+                const firstAttempt = !currentWordHadError;
+                if (firstAttempt) correctAnswers++;
                 isAdvancing = true;
-                resultDiv.textContent = '✅ Correct! Well done!';
+                resultDiv.textContent = firstAttempt
+                    ? '✅ Correct! Well done!'
+                    : '✅ Correct, but no point: you already made a mistake.';
                 resultDiv.style.color = '#28a745';
                 document.getElementById('nextBtn').style.display = 'none';
                 updateScore();
@@ -75,6 +98,8 @@
                     if (nextWord()) playPronunciation();
                 }, 1000);
             } else {
+                currentWordHadError = true;
+                errorCount++;
                 resultDiv.textContent = `❌ Incorrect. The correct answer is: ${correctTranslation} (${englishWord})`;
                 resultDiv.style.color = '#dc3545';
                 document.getElementById('nextBtn').style.display = 'inline-block';
@@ -88,7 +113,7 @@
                 const finalScore = `${correctAnswers}/${totalWords} (${percentage}%)`;
                 document.getElementById('scoreDisplay').textContent = finalScore;
                 const resultDiv = document.getElementById('result');
-                resultDiv.textContent = `🎉 Finished! Final score: ${finalScore}`;
+                resultDiv.textContent = `🎉 Finished! Final score: ${finalScore}. Errors: ${errorCount}`;
                 resultDiv.style.color = '#007bff';
                 document.getElementById('nextBtn').style.display = 'none';
                 document.getElementById('russianInput').disabled = true;
@@ -102,6 +127,7 @@
         
         // Initialize first word on page load
         window.onload = function() {
+            preloadWordImages();
             displayCurrentWord();
             updateScore();
             playPronunciation();

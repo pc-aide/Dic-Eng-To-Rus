@@ -44,7 +44,7 @@ h1 {
     max-width: 300px;
     max-height: 200px;
     border-radius: 8px;
-    margin: 20px 0;
+    margin: 20px 0 0;
     box-shadow: 0 2px 8px rgba(0,0,0,0.1);
 }
 .image-audio-hint {
@@ -67,9 +67,10 @@ h1 {
     opacity: 1;
 }
 input[type="text"] {
+    display: block;
     width: 70%;
     padding: 12px;
-    margin: 15px 0;
+    margin: 0 auto 15px;
     border: 2px solid #ccc;
     border-radius: 6px;
     font-size: 1.1em;
