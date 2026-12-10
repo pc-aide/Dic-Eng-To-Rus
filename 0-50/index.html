@@ -34,6 +34,34 @@
         let isAdvancing = false;
         let isFinished = false;
         const totalWords = wordCount;
+        const preloadedImages = new Map();
+        const preloadedAudio = new Map();
+
+        function preloadWordAssets(wordNumber) {
+            const wordObj = dictionary[wordNumber];
+            if (!wordObj) return;
+
+            if (!preloadedImages.has(wordObj.image)) {
+                const image = new Image();
+                image.decoding = 'async';
+                image.src = wordObj.image;
+                preloadedImages.set(wordObj.image, image);
+            }
+
+            if (!preloadedAudio.has(wordObj.mp3)) {
+                const audio = new Audio();
+                audio.preload = 'auto';
+                audio.src = wordObj.mp3;
+                audio.load();
+                preloadedAudio.set(wordObj.mp3, audio);
+            }
+        }
+
+        function preloadAllWordAssets() {
+            Object.keys(dictionary).forEach(wordNumber => {
+                preloadWordAssets(Number(wordNumber));
+            });
+        }
         
         function updateScore() {
             document.getElementById('scoreDisplay').textContent = `${correctAnswers}/${totalWords}`;
@@ -41,6 +69,8 @@
         
         function displayCurrentWord() {
             const wordObj = dictionary[currentWordNumber];
+            preloadWordAssets(currentWordNumber);
+            preloadWordAssets(currentWordNumber + 1);
             isAdvancing = false;
             currentWordHadError = false;
             const wordImage = document.getElementById('wordImage');
@@ -52,6 +82,10 @@
                 wordImage.style.visibility = 'visible';
                 console.error('Error loading image:', wordObj.image);
             };
+            const preloadedImage = preloadedImages.get(wordObj.image);
+            if (preloadedImage.complete && preloadedImage.naturalWidth > 0) {
+                wordImage.style.visibility = 'visible';
+            }
             wordImage.src = wordObj.image;
             wordImage.alt = wordObj.english;
             document.getElementById('imageAudioHint').textContent = `Click here to listen: ${wordObj.english}`;
@@ -59,17 +93,12 @@
             document.getElementById('result').textContent = '';
             document.getElementById('nextBtn').style.display = 'none';
         }
-
-        function preloadWordImages() {
-            Object.values(dictionary).forEach(wordObj => {
-                const image = new Image();
-                image.src = wordObj.image;
-            });
-        }
         
         function playPronunciation() {
             const wordObj = dictionary[currentWordNumber];
-            const audio = new Audio(wordObj.mp3);
+            preloadWordAssets(currentWordNumber);
+            const audio = preloadedAudio.get(wordObj.mp3);
+            if (audio.readyState > 0) audio.currentTime = 0;
             audio.play().catch(error => {
                 console.log('Error playing audio:', error);
             });
@@ -127,10 +156,10 @@
         
         // Initialize first word on page load
         window.onload = function() {
-            preloadWordImages();
             displayCurrentWord();
             updateScore();
             playPronunciation();
+            preloadAllWordAssets();
             
             // Add Enter key listener to input field
             document.getElementById('russianInput').addEventListener('keypress', function(event) {

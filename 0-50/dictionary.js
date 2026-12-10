@@ -89,6 +89,36 @@ const dictionary = {
         russian: "младенец",
         image: "baby.png",
         mp3: "baby.mp3"
+    },
+    16: {
+        english: "child",
+        russian: "ребенок",
+        image: "child.png",
+        mp3: "child.mp3"
+    },
+    17: {
+        english: "teenager",
+        russian: "подросток",
+        image: "teenager.png",
+        mp3: "teenager.mp3"
+    },
+    18: {
+        english: "adult",
+        russian: "взрослый",
+        image: "adult.png",
+        mp3: "adult.mp3"
+    },
+    19: {
+        english: "active",
+        russian: "активная",
+        image: "active.png",
+        mp3: "active.mp3"
+    },
+    20: {
+        english: "friendly",
+        russian: "дружелюбная",
+        image: "friendly.png",
+        mp3: "friendly.mp3"
     }
 };
 
