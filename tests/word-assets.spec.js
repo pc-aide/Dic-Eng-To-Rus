@@ -10,39 +10,91 @@ test('all dictionary image and audio files are available', async ({ page, reques
     );
 
     for (const asset of words.flatMap(({ image, mp3 }) => [image, mp3])) {
-        const response = await request.get(new URL(`/0-50/${asset}`, page.url()).href);
+        const response = await request.get(
+            new URL(`/0-50/${asset}`, page.url()).href,
+            { timeout: 8000 }
+        );
         expect(response.ok(), `${asset} should be available`).toBeTruthy();
     }
 });
 
 test('each next word displays its image and starts its pronunciation without a loading gap', async ({ page }) => {
     test.setTimeout(60_000);
+    await page.route('**/boy.png', async route => {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        await route.continue();
+    });
+    const mediaRequestTimings = [];
+    const mediaRequestStartedAt = new Map();
+    const getAssetName = request => new URL(request.url()).pathname.split('/').pop();
+    page.on('requestfinished', request => {
+        const asset = getAssetName(request);
+        if (!/\.(png|jpe?g|mp3)$/i.test(asset)) return;
+
+        const startedAt = mediaRequestStartedAt.get(request);
+        mediaRequestStartedAt.delete(request);
+        const responseStart = request.timing().responseStart;
+        mediaRequestTimings.push({
+            asset,
+            waitingForServerMs: responseStart >= 0 ? Math.round(responseStart) : null,
+            pendingMs: startedAt === undefined ? null : Date.now() - startedAt,
+            outcome: 'completed'
+        });
+    });
+    page.on('request', request => {
+        if (/\.(png|jpe?g|mp3)$/i.test(getAssetName(request))) {
+            mediaRequestStartedAt.set(request, Date.now());
+        }
+    });
+    page.on('requestfailed', request => {
+        const startedAt = mediaRequestStartedAt.get(request);
+        if (startedAt === undefined) return;
+        mediaRequestStartedAt.delete(request);
+        mediaRequestTimings.push({
+            asset: getAssetName(request),
+            waitingForServerMs: null,
+            pendingMs: Date.now() - startedAt,
+            outcome: request.failure() || 'failed'
+        });
+    });
     await page.goto('/0-50/');
     await page.evaluate(() => {
         window.__mediaEvents = {};
         const originalNextWord = nextWord;
         window.nextWord = (...args) => {
             window.__mediaEvents.advanceStartedAt = performance.now();
-            return originalNextWord(...args);
+            const result = originalNextWord(...args);
+            const audio = preloadedAudio.get(dictionary[currentWordNumber].mp3);
+            audio.addEventListener('playing', () => {
+                window.__mediaEvents.audioPlayingAt = performance.now();
+            }, { once: true });
+            return result;
         };
+        const image = document.getElementById('wordImage');
+        new MutationObserver(() => {
+            if (image.alt === window.__expectedImage
+                && image.style.visibility === 'visible'
+                && window.__mediaEvents.imageVisibleAt === undefined) {
+                window.__mediaEvents.imageVisibleAt = performance.now();
+            }
+        }).observe(image, { attributes: true, attributeFilter: ['alt', 'style'] });
     });
 
     const totalWords = await page.evaluate(() => wordCount);
+    const transitionTimings = [];
     for (let wordNumber = 1; wordNumber < totalWords; wordNumber++) {
-        const { answer, nextAudio } = await page.evaluate(() => ({
+        const { answer, nextEnglish } = await page.evaluate(() => ({
             answer: dictionary[currentWordNumber].russian,
-            nextAudio: dictionary[currentWordNumber + 1].mp3
+            nextEnglish: dictionary[currentWordNumber + 1].english
         }));
 
-        await page.evaluate(audioPath => {
+        await page.evaluate(english => {
             window.__mediaEvents = {};
+            window.__expectedImage = english;
             document.getElementById('wordImage').addEventListener('load', () => {
                 window.__mediaEvents.imageLoadedAt = performance.now();
             }, { once: true });
-            preloadedAudio.get(audioPath).addEventListener('playing', () => {
-                window.__mediaEvents.audioPlayingAt = performance.now();
-            }, { once: true });
-        }, nextAudio);
+        }, nextEnglish);
 
         await page.locator('#russianInput').fill(answer);
         await page.getByRole('button', { name: 'Submit' }).click();
@@ -50,14 +102,131 @@ test('each next word displays its image and starts its pronunciation without a l
             const word = dictionary[currentWordNumber];
             const image = document.getElementById('wordImage');
             const audio = preloadedAudio.get(word.mp3);
-            return image.alt === word.english && image.complete && image.naturalWidth > 0
+            return image.alt === word.english && image.currentSrc.startsWith('blob:')
+                && image.complete && image.naturalWidth > 0
+                && image.style.visibility === 'visible'
                 && !audio.paused && audio.currentTime > 0
                 && window.__mediaEvents.imageLoadedAt !== undefined
+                && window.__mediaEvents.imageVisibleAt !== undefined
                 && window.__mediaEvents.audioPlayingAt !== undefined;
-        });
+        }, null, { timeout: 5000 });
 
         const timings = await page.evaluate(() => window.__mediaEvents);
-        expect(timings.imageLoadedAt - timings.advanceStartedAt).toBeLessThan(1000);
-        expect(Math.abs(timings.imageLoadedAt - timings.audioPlayingAt)).toBeLessThan(500);
+        const imageVisibleDelay = timings.imageVisibleAt - timings.advanceStartedAt;
+        const imageAudioGap = Math.abs(timings.imageVisibleAt - timings.audioPlayingAt);
+        expect(imageVisibleDelay).toBeLessThan(1000);
+        expect(imageAudioGap).toBeLessThan(500);
+        transitionTimings.push({
+            word: nextEnglish,
+            imageVisibleMs: Math.round(imageVisibleDelay),
+            audioPlayingMs: Math.round(timings.audioPlayingAt - timings.advanceStartedAt),
+            imageAudioGapMs: Math.round(imageAudioGap)
+        });
     }
+
+    console.log('Next-word media timings (ms):', JSON.stringify(transitionTimings));
+    console.log('Media request waits and pending times (ms):', JSON.stringify(mediaRequestTimings));
+    const serverWaits = mediaRequestTimings
+        .map(({ waitingForServerMs }) => waitingForServerMs)
+        .filter(wait => wait !== null);
+    const pendingTimes = mediaRequestTimings
+        .map(({ pendingMs }) => pendingMs)
+        .filter(pending => pending !== null);
+    expect(serverWaits.length).toBeGreaterThan(0);
+    expect(Math.max(...serverWaits)).toBeLessThan(10_000);
+    expect(Math.max(...pendingTimes)).toBeLessThan(10_000);
+});
+
+test('a stalled shy image request is canceled before 10 seconds', async ({ page }) => {
+    test.setTimeout(20_000);
+    let finishDelayedRoute;
+    const delayedRouteFinished = new Promise(resolve => {
+        finishDelayedRoute = resolve;
+    });
+    await page.route('**/shy.png', async route => {
+        await new Promise(resolve => setTimeout(resolve, 12_000));
+        if (!route.request().failure()) {
+            await route.continue();
+        }
+        finishDelayedRoute();
+    });
+    await page.goto('/0-50/');
+    let shyRequestStartedAt;
+    page.on('request', request => {
+        if (request.url().endsWith('/shy.png')) shyRequestStartedAt = Date.now();
+    });
+    const shyRequestFailed = page.waitForEvent(
+        'requestfailed',
+        request => request.url().endsWith('/shy.png')
+    );
+    await page.evaluate(() => {
+        currentWordNumber = wordCount - 1;
+        window.__nextWordStartedAt = performance.now();
+        nextWord();
+    });
+
+    await expect(page.locator('#imageLoadingFallback'))
+        .toHaveText('Image is still loading...', { timeout: 3000 });
+    const { fallbackDelay, audioPlaying } = await page.evaluate(() => ({
+        fallbackDelay: performance.now() - window.__nextWordStartedAt,
+        audioPlaying: !preloadedAudio.get(dictionary[currentWordNumber].mp3).paused
+    }));
+    expect(fallbackDelay).toBeLessThan(3000);
+    expect(audioPlaying).toBeTruthy();
+
+    await shyRequestFailed;
+    const pendingMs = Date.now() - shyRequestStartedAt;
+    expect(pendingMs).toBeLessThan(10_000);
+    console.log('Timed-out shy.png request canceled after (ms):', pendingMs);
+    await delayedRouteFinished;
+});
+
+test('the next word MP3 is not fetched early and is canceled before 10 seconds', async ({ page }) => {
+    test.setTimeout(20_000);
+    let finishDelayedRoute;
+    const delayedRouteFinished = new Promise(resolve => {
+        finishDelayedRoute = resolve;
+    });
+    await page.route('**/child.mp3', async route => {
+        await new Promise(resolve => setTimeout(resolve, 12_000));
+        if (!route.request().failure()) {
+            await route.continue();
+        }
+        finishDelayedRoute();
+    });
+
+    let childAudioRequestCount = 0;
+    let childAudioRequestStartedAt;
+    page.on('request', request => {
+        if (request.url().endsWith('/child.mp3')) {
+            childAudioRequestCount++;
+            childAudioRequestStartedAt = Date.now();
+        }
+    });
+    await page.goto('/0-50/');
+    await page.evaluate(() => {
+        currentWordNumber = 15;
+        displayCurrentWord().then(playPronunciation);
+    });
+    await page.waitForFunction(() => {
+        const image = document.getElementById('wordImage');
+        return image.alt === 'baby' && image.style.visibility === 'visible';
+    }, null, { timeout: 5000 });
+    expect(childAudioRequestCount).toBe(0);
+
+    const childAudioRequestFailed = page.waitForEvent(
+        'requestfailed',
+        request => request.url().endsWith('/child.mp3')
+    );
+    await page.evaluate(() => nextWord());
+    await page.locator('#russianInput').fill('ребенок');
+    await page.getByRole('button', { name: 'Submit' }).click();
+    await page.waitForFunction(() => currentWordNumber === 17, null, { timeout: 5000 });
+
+    await childAudioRequestFailed;
+    const pendingMs = Date.now() - childAudioRequestStartedAt;
+    expect(childAudioRequestCount).toBe(1);
+    expect(pendingMs).toBeLessThan(10_000);
+    console.log('Timed-out child.mp3 request canceled after (ms):', pendingMs);
+    await delayedRouteFinished;
 });

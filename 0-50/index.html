@@ -13,6 +13,7 @@
             <p>Translate this image to Russian:</p>
             <button type="button" class="image-audio" onclick="playPronunciation()" aria-label="Play pronunciation">
                 <img id="wordImage" src="" alt="Word to translate">
+                <span id="imageLoadingFallback" class="image-loading" role="status" aria-live="polite" hidden></span>
                 <span class="image-audio-hint" id="imageAudioHint"></span>
             </button>
             <input type="text" id="russianInput" placeholder="Type Russian cyrillic...">
@@ -25,7 +26,7 @@
             <div class="version">ver 4 nov 2026</div>
         </div>
     </div>
-    <script src="dictionary.js?v=15"></script>
+    <script src="dictionary.js?v=20"></script>
     <script>
         let currentWordNumber = 1;
         let correctAnswers = 0;
@@ -36,71 +37,149 @@
         const totalWords = wordCount;
         const preloadedImages = new Map();
         const preloadedAudio = new Map();
+        const preloadedAudioRequests = new Map();
+        const mediaRequestTimeoutMs = 8000;
 
-        function preloadWordAssets(wordNumber) {
+        function fetchAsset(url, priority) {
+            const controller = new AbortController();
+            let timeoutId;
+            const assetRequest = fetch(url, {
+                signal: controller.signal,
+                priority
+            }).then(response => {
+                if (!response.ok) {
+                    throw new Error(`Asset request failed with status ${response.status}`);
+                }
+                return response.blob();
+            }).finally(() => window.clearTimeout(timeoutId));
+            timeoutId = window.setTimeout(() => controller.abort(), mediaRequestTimeoutMs);
+            return assetRequest;
+        }
+
+        function preloadWordAssets(wordNumber, {
+            includeImage = true,
+            includeAudio = true,
+            imagePriority = 'low'
+        } = {}) {
             const wordObj = dictionary[wordNumber];
             if (!wordObj) return;
 
-            if (!preloadedImages.has(wordObj.image)) {
-                const image = new Image();
-                image.decoding = 'async';
-                image.src = wordObj.image;
-                preloadedImages.set(wordObj.image, image);
+            if (includeImage && !preloadedImages.has(wordObj.image)) {
+                const imageRequest = fetchAsset(wordObj.image, imagePriority)
+                    .then(blob => URL.createObjectURL(blob));
+                preloadedImages.set(wordObj.image, imageRequest);
+                imageRequest.catch(error => {
+                    if (preloadedImages.get(wordObj.image) === imageRequest) {
+                        preloadedImages.delete(wordObj.image);
+                    }
+                    if (error.name === 'AbortError') {
+                        console.warn('Image request timed out:', wordObj.image);
+                    } else {
+                        console.error('Error preloading image:', wordObj.image, error);
+                    }
+                });
             }
 
-            if (!preloadedAudio.has(wordObj.mp3)) {
+            if (includeAudio && !preloadedAudioRequests.has(wordObj.mp3)) {
                 const audio = new Audio();
                 audio.preload = 'auto';
-                audio.src = wordObj.mp3;
-                audio.load();
                 preloadedAudio.set(wordObj.mp3, audio);
+                let audioRequest;
+                audioRequest = fetchAsset(wordObj.mp3, 'high').then(blob => {
+                    if (preloadedAudio.get(wordObj.mp3) !== audio) return null;
+                    audio.src = URL.createObjectURL(blob);
+                    audio.load();
+                    return audio;
+                }).catch(error => {
+                    if (preloadedAudio.get(wordObj.mp3) === audio) {
+                        preloadedAudio.delete(wordObj.mp3);
+                    }
+                    if (preloadedAudioRequests.get(wordObj.mp3) === audioRequest) {
+                        preloadedAudioRequests.delete(wordObj.mp3);
+                    }
+                    if (error.name === 'AbortError') {
+                        console.warn('Audio request timed out:', wordObj.mp3);
+                    } else {
+                        console.error('Error loading audio:', wordObj.mp3, error);
+                    }
+                    return null;
+                });
+                preloadedAudioRequests.set(wordObj.mp3, audioRequest);
             }
         }
 
-        function preloadAllWordAssets() {
-            Object.keys(dictionary).forEach(wordNumber => {
-                preloadWordAssets(Number(wordNumber));
-            });
-        }
-        
         function updateScore() {
             document.getElementById('scoreDisplay').textContent = `${correctAnswers}/${totalWords}`;
         }
         
         function displayCurrentWord() {
             const wordObj = dictionary[currentWordNumber];
-            preloadWordAssets(currentWordNumber);
-            preloadWordAssets(currentWordNumber + 1);
+            const displayedWordNumber = currentWordNumber;
+            preloadWordAssets(currentWordNumber, { imagePriority: 'high' });
+            for (let wordOffset = 1; wordOffset <= 5; wordOffset++) {
+                preloadWordAssets(currentWordNumber + wordOffset, {
+                    includeAudio: false,
+                    imagePriority: wordOffset === 1 ? 'high' : 'low'
+                });
+            }
             isAdvancing = false;
             currentWordHadError = false;
             const wordImage = document.getElementById('wordImage');
+            const imageLoadingFallback = document.getElementById('imageLoadingFallback');
             wordImage.style.visibility = 'hidden';
-            wordImage.onload = () => {
-                wordImage.style.visibility = 'visible';
-            };
-            wordImage.onerror = () => {
-                wordImage.style.visibility = 'visible';
-                console.error('Error loading image:', wordObj.image);
-            };
-            const preloadedImage = preloadedImages.get(wordObj.image);
-            if (preloadedImage.complete && preloadedImage.naturalWidth > 0) {
-                wordImage.style.visibility = 'visible';
-            }
-            wordImage.src = wordObj.image;
+            imageLoadingFallback.hidden = true;
             wordImage.alt = wordObj.english;
+            wordImage.fetchPriority = 'high';
+            const imageReady = preloadedImages.get(wordObj.image).then(imageUrl => {
+                if (currentWordNumber !== displayedWordNumber) return;
+                wordImage.src = imageUrl;
+                return wordImage.decode();
+            }).then(() => {
+                if (currentWordNumber === displayedWordNumber) {
+                    wordImage.style.visibility = 'visible';
+                    imageLoadingFallback.hidden = true;
+                }
+            }).catch(error => {
+                if (currentWordNumber !== displayedWordNumber) return;
+                console.error('Error loading image:', wordObj.image, error);
+                imageLoadingFallback.textContent = error.name === 'AbortError'
+                    ? 'Image request timed out.'
+                    : 'Image could not be loaded.';
+                imageLoadingFallback.hidden = false;
+            });
+            let imageLoadTimeout;
+            const imageLoadFallback = new Promise(resolve => {
+                imageLoadTimeout = window.setTimeout(() => {
+                    if (currentWordNumber === displayedWordNumber
+                        && wordImage.style.visibility !== 'visible'
+                        && imageLoadingFallback.hidden) {
+                        imageLoadingFallback.textContent = 'Image is still loading...';
+                        imageLoadingFallback.hidden = false;
+                    }
+                    resolve();
+                }, 2000);
+            });
             document.getElementById('imageAudioHint').textContent = `Click here to listen: ${wordObj.english}`;
             document.getElementById('russianInput').value = '';
             document.getElementById('result').textContent = '';
             document.getElementById('nextBtn').style.display = 'none';
+            return Promise.race([imageReady, imageLoadFallback])
+                .finally(() => window.clearTimeout(imageLoadTimeout));
         }
         
         function playPronunciation() {
+            const wordNumber = currentWordNumber;
             const wordObj = dictionary[currentWordNumber];
-            preloadWordAssets(currentWordNumber);
+            preloadWordAssets(currentWordNumber, { includeImage: false });
             const audio = preloadedAudio.get(wordObj.mp3);
-            if (audio.readyState > 0) audio.currentTime = 0;
-            audio.play().catch(error => {
-                console.log('Error playing audio:', error);
+            const audioRequest = preloadedAudioRequests.get(wordObj.mp3);
+            if (!audio || !audioRequest) return;
+            audioRequest.then(readyAudio => {
+                if (!readyAudio || currentWordNumber !== wordNumber) return;
+                if (readyAudio.readyState > 0) readyAudio.currentTime = 0;
+                readyAudio.play().catch(error => {
+                    console.log('Error playing audio:', error);
+                });
             });
         }
         
@@ -124,7 +203,7 @@
                 document.getElementById('nextBtn').style.display = 'none';
                 updateScore();
                 setTimeout(() => {
-                    if (nextWord()) playPronunciation();
+                    nextWord();
                 }, 1000);
             } else {
                 currentWordHadError = true;
@@ -150,16 +229,14 @@
             }
 
             currentWordNumber++;
-            displayCurrentWord();
+            displayCurrentWord().then(playPronunciation);
             return true;
         }
         
         // Initialize first word on page load
         window.onload = function() {
-            displayCurrentWord();
+            displayCurrentWord().then(playPronunciation);
             updateScore();
-            playPronunciation();
-            preloadAllWordAssets();
             
             // Add Enter key listener to input field
             document.getElementById('russianInput').addEventListener('keypress', function(event) {

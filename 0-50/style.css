@@ -47,6 +47,23 @@ h1 {
     margin: 20px 0 0;
     box-shadow: 0 2px 8px rgba(0,0,0,0.1);
 }
+.image-loading {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 300px;
+    height: 200px;
+    margin: 20px 0 0;
+    border-radius: 8px;
+    background: #f8f9fa;
+    color: #666;
+    font-size: 1em;
+    line-height: normal;
+}
+.image-loading[hidden] {
+    display: none;
+}
 .image-audio-hint {
     position: absolute;
     inset: 20px 0;

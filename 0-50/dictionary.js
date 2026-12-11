@@ -119,6 +119,36 @@ const dictionary = {
         russian: "дружелюбная",
         image: "friendly.png",
         mp3: "friendly.mp3"
+    },
+    21: {
+        english: "funny",
+        russian: "смешной",
+        image: "funny.png",
+        mp3: "funny.mp3"
+    },
+    22: {
+        english: "kind",
+        russian: "добрый",
+        image: "kind.png",
+        mp3: "kind.mp3"
+    },
+    23: {
+        english: "smart",
+        russian: "умный",
+        image: "smart.png",
+        mp3: "smart.mp3"
+    },
+    24: {
+        english: "lazy",
+        russian: "ленивый",
+        image: "lazy.png",
+        mp3: "lazy.mp3"
+    },
+    25: {
+        english: "shy",
+        russian: "стеснительная",
+        image: "shy.png",
+        mp3: "shy.mp3"
     }
 };
 
