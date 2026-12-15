@@ -18,6 +18,33 @@ test('all dictionary image and audio files are available', async ({ page, reques
     }
 });
 
+test('a failed audio preload is retried when the image is clicked', async ({ page }) => {
+    let childAudioRequestCount = 0;
+    await page.route('**/child.mp3', async route => {
+        childAudioRequestCount++;
+        if (childAudioRequestCount === 1) {
+            await route.fulfill({ status: 503 });
+            return;
+        }
+        await route.continue();
+    });
+
+    await page.goto('/0-50/');
+    await page.evaluate(() => {
+        currentWordNumber = 16;
+        displayCurrentWord();
+    });
+    await expect(page.locator('#wordImage')).toHaveAttribute('alt', 'child');
+    await page.waitForFunction(() => !preloadedAudioRequests.has('child.mp3'));
+
+    await page.getByRole('button', { name: 'Play pronunciation' }).click();
+    await page.waitForFunction(() => {
+        const audio = preloadedAudio.get('child.mp3');
+        return audio && !audio.paused;
+    });
+    expect(childAudioRequestCount).toBe(2);
+});
+
 test('each next word displays its image and starts its pronunciation without a loading gap', async ({ page }) => {
     test.setTimeout(60_000);
     await page.route('**/boy.png', async route => {
@@ -137,30 +164,23 @@ test('each next word displays its image and starts its pronunciation without a l
     expect(Math.max(...pendingTimes)).toBeLessThan(10_000);
 });
 
-test('a stalled shy image request is canceled before 10 seconds', async ({ page }) => {
+test('a slow shy image request eventually displays the image', async ({ page }) => {
     test.setTimeout(20_000);
-    let finishDelayedRoute;
-    const delayedRouteFinished = new Promise(resolve => {
-        finishDelayedRoute = resolve;
-    });
     await page.route('**/shy.png', async route => {
-        await new Promise(resolve => setTimeout(resolve, 12_000));
-        if (!route.request().failure()) {
-            await route.continue();
-        }
-        finishDelayedRoute();
+        await new Promise(resolve => setTimeout(resolve, 9000));
+        await route.continue();
     });
     await page.goto('/0-50/');
     let shyRequestStartedAt;
     page.on('request', request => {
         if (request.url().endsWith('/shy.png')) shyRequestStartedAt = Date.now();
     });
-    const shyRequestFailed = page.waitForEvent(
-        'requestfailed',
+    const shyRequestFinished = page.waitForEvent(
+        'requestfinished',
         request => request.url().endsWith('/shy.png')
     );
     await page.evaluate(() => {
-        currentWordNumber = wordCount - 1;
+        currentWordNumber = 24;
         window.__nextWordStartedAt = performance.now();
         nextWord();
     });
@@ -174,25 +194,23 @@ test('a stalled shy image request is canceled before 10 seconds', async ({ page 
     expect(fallbackDelay).toBeLessThan(3000);
     expect(audioPlaying).toBeTruthy();
 
-    await shyRequestFailed;
+    await shyRequestFinished;
     const pendingMs = Date.now() - shyRequestStartedAt;
-    expect(pendingMs).toBeLessThan(10_000);
-    console.log('Timed-out shy.png request canceled after (ms):', pendingMs);
-    await delayedRouteFinished;
+    await page.waitForFunction(() => {
+        const image = document.getElementById('wordImage');
+        return image.alt === 'shy' && image.complete && image.naturalWidth > 0
+            && image.style.visibility === 'visible'
+            && document.getElementById('imageLoadingFallback').hidden;
+    });
+    expect(pendingMs).toBeGreaterThanOrEqual(8000);
+    console.log('Slow shy.png request completed after (ms):', pendingMs);
 });
 
-test('the next word MP3 is not fetched early and is canceled before 10 seconds', async ({ page }) => {
+test('the next word MP3 is not fetched early and plays after a slow response', async ({ page }) => {
     test.setTimeout(20_000);
-    let finishDelayedRoute;
-    const delayedRouteFinished = new Promise(resolve => {
-        finishDelayedRoute = resolve;
-    });
     await page.route('**/child.mp3', async route => {
-        await new Promise(resolve => setTimeout(resolve, 12_000));
-        if (!route.request().failure()) {
-            await route.continue();
-        }
-        finishDelayedRoute();
+        await new Promise(resolve => setTimeout(resolve, 9000));
+        await route.continue();
     });
 
     let childAudioRequestCount = 0;
@@ -214,19 +232,19 @@ test('the next word MP3 is not fetched early and is canceled before 10 seconds',
     }, null, { timeout: 5000 });
     expect(childAudioRequestCount).toBe(0);
 
-    const childAudioRequestFailed = page.waitForEvent(
-        'requestfailed',
+    const childAudioRequestFinished = page.waitForEvent(
+        'requestfinished',
         request => request.url().endsWith('/child.mp3')
     );
     await page.evaluate(() => nextWord());
-    await page.locator('#russianInput').fill('ребенок');
-    await page.getByRole('button', { name: 'Submit' }).click();
-    await page.waitForFunction(() => currentWordNumber === 17, null, { timeout: 5000 });
-
-    await childAudioRequestFailed;
+    await childAudioRequestFinished;
     const pendingMs = Date.now() - childAudioRequestStartedAt;
+    await page.waitForFunction(() => {
+        const audio = preloadedAudio.get('child.mp3');
+        return currentWordNumber === 16 && audio && audio.src.startsWith('blob:')
+            && !audio.paused && audio.currentTime > 0;
+    }, null, { timeout: 5000 });
     expect(childAudioRequestCount).toBe(1);
-    expect(pendingMs).toBeLessThan(10_000);
-    console.log('Timed-out child.mp3 request canceled after (ms):', pendingMs);
-    await delayedRouteFinished;
+    expect(pendingMs).toBeGreaterThanOrEqual(8000);
+    console.log('Slow child.mp3 request completed after (ms):', pendingMs);
 });

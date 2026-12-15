@@ -38,22 +38,15 @@
         const preloadedImages = new Map();
         const preloadedAudio = new Map();
         const preloadedAudioRequests = new Map();
-        const mediaRequestTimeoutMs = 8000;
-
         function fetchAsset(url, priority) {
-            const controller = new AbortController();
-            let timeoutId;
-            const assetRequest = fetch(url, {
-                signal: controller.signal,
+            return fetch(url, {
                 priority
             }).then(response => {
                 if (!response.ok) {
                     throw new Error(`Asset request failed with status ${response.status}`);
                 }
                 return response.blob();
-            }).finally(() => window.clearTimeout(timeoutId));
-            timeoutId = window.setTimeout(() => controller.abort(), mediaRequestTimeoutMs);
-            return assetRequest;
+            });
         }
 
         function preloadWordAssets(wordNumber, {
@@ -72,11 +65,7 @@
                     if (preloadedImages.get(wordObj.image) === imageRequest) {
                         preloadedImages.delete(wordObj.image);
                     }
-                    if (error.name === 'AbortError') {
-                        console.warn('Image request timed out:', wordObj.image);
-                    } else {
-                        console.error('Error preloading image:', wordObj.image, error);
-                    }
+                    console.error('Error preloading image:', wordObj.image, error);
                 });
             }
 
@@ -97,11 +86,7 @@
                     if (preloadedAudioRequests.get(wordObj.mp3) === audioRequest) {
                         preloadedAudioRequests.delete(wordObj.mp3);
                     }
-                    if (error.name === 'AbortError') {
-                        console.warn('Audio request timed out:', wordObj.mp3);
-                    } else {
-                        console.error('Error loading audio:', wordObj.mp3, error);
-                    }
+                    console.error('Error loading audio:', wordObj.mp3, error);
                     return null;
                 });
                 preloadedAudioRequests.set(wordObj.mp3, audioRequest);
@@ -142,9 +127,7 @@
             }).catch(error => {
                 if (currentWordNumber !== displayedWordNumber) return;
                 console.error('Error loading image:', wordObj.image, error);
-                imageLoadingFallback.textContent = error.name === 'AbortError'
-                    ? 'Image request timed out.'
-                    : 'Image could not be loaded.';
+                imageLoadingFallback.textContent = 'Image could not be loaded.';
                 imageLoadingFallback.hidden = false;
             });
             let imageLoadTimeout;
@@ -167,20 +150,38 @@
                 .finally(() => window.clearTimeout(imageLoadTimeout));
         }
         
-        function playPronunciation() {
+        async function playPronunciation() {
             const wordNumber = currentWordNumber;
             const wordObj = dictionary[currentWordNumber];
-            preloadWordAssets(currentWordNumber, { includeImage: false });
-            const audio = preloadedAudio.get(wordObj.mp3);
-            const audioRequest = preloadedAudioRequests.get(wordObj.mp3);
-            if (!audio || !audioRequest) return;
-            audioRequest.then(readyAudio => {
-                if (!readyAudio || currentWordNumber !== wordNumber) return;
+            if (!wordObj || !wordObj.mp3) return;
+
+            const hint = document.getElementById('imageAudioHint');
+            const requestAudio = () => {
+                preloadWordAssets(wordNumber, { includeImage: false });
+                return preloadedAudioRequests.get(wordObj.mp3);
+            };
+
+            let audioRequest = requestAudio();
+            let readyAudio = audioRequest ? await audioRequest : null;
+            if (!readyAudio && currentWordNumber === wordNumber) {
+                audioRequest = requestAudio();
+                readyAudio = audioRequest ? await audioRequest : null;
+            }
+            if (currentWordNumber !== wordNumber) return;
+            if (!readyAudio) {
+                hint.textContent = `Audio unavailable. Click to retry: ${wordObj.english}`;
+                return;
+            }
+
+            try {
                 if (readyAudio.readyState > 0) readyAudio.currentTime = 0;
-                readyAudio.play().catch(error => {
-                    console.log('Error playing audio:', error);
-                });
-            });
+                await readyAudio.play();
+            } catch (error) {
+                console.warn('Error playing audio:', wordObj.mp3, error);
+                hint.textContent = error.name === 'NotAllowedError'
+                    ? `Click here to listen: ${wordObj.english}`
+                    : `Audio could not be played: ${wordObj.english}`;
+            }
         }
         
         function checkTranslation() {
@@ -235,7 +236,7 @@
         
         // Initialize first word on page load
         window.onload = function() {
-            displayCurrentWord().then(playPronunciation);
+            displayCurrentWord();
             updateScore();
             
             // Add Enter key listener to input field
