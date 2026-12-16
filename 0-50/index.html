@@ -26,11 +26,12 @@
             <div class="version">ver 4 nov 2026</div>
         </div>
     </div>
-    <script src="dictionary.js?v=20"></script>
+    <script src="dictionary.js?v=21"></script>
     <script>
         let currentWordNumber = 1;
         let correctAnswers = 0;
         let errorCount = 0;
+        const errors = [];
         let currentWordHadError = false;
         let isAdvancing = false;
         let isFinished = false;
@@ -209,6 +210,7 @@
             } else {
                 currentWordHadError = true;
                 errorCount++;
+                errors.push(`${englishWord}: "${userInput}" (correct: ${correctTranslation})`);
                 resultDiv.textContent = `❌ Incorrect. The correct answer is: ${correctTranslation} (${englishWord})`;
                 resultDiv.style.color = '#dc3545';
                 document.getElementById('nextBtn').style.display = 'inline-block';
@@ -222,7 +224,11 @@
                 const finalScore = `${correctAnswers}/${totalWords} (${percentage}%)`;
                 document.getElementById('scoreDisplay').textContent = finalScore;
                 const resultDiv = document.getElementById('result');
-                resultDiv.textContent = `🎉 Finished! Final score: ${finalScore}. Errors: ${errorCount}`;
+                const errorSummary = errorCount
+                    ? `\nErrors: ${errorCount}\n${errors.map(error => `- ${error}`).join('\n')}`
+                    : '';
+                resultDiv.textContent = `🎉 Finished! Final score: ${finalScore}${errorSummary}`;
+                resultDiv.style.whiteSpace = 'pre-line';
                 resultDiv.style.color = '#007bff';
                 document.getElementById('nextBtn').style.display = 'none';
                 document.getElementById('russianInput').disabled = true;

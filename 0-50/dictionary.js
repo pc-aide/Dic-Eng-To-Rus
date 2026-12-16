@@ -179,6 +179,36 @@ const dictionary = {
         russian: "низкий",
         image: "short.png",
         mp3: "short.mp3"
+    },
+    31: {
+        english: "tall",
+        russian: "высокий",
+        image: "tall.png",
+        mp3: "tall.mp3"
+    },
+    32: {
+        english: "cute",
+        russian: "милый",
+        image: "cute.png",
+        mp3: "cute.mp3"
+    },
+    33: {
+        english: "ugly",
+        russian: "уродливый",
+        image: "ugly.png",
+        mp3: "ugly.mp3"
+    },
+    34: {
+        english: "hungry",
+        russian: "голодный",
+        image: "hungry.png",
+        mp3: "hungry.mp3"
+    },
+    35: {
+        english: "thirsty",
+        russian: "испытывающая жажду",
+        image: "thirsty.png",
+        mp3: "thirsty.mp3"
     }
 };
 
